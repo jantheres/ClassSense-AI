@@ -1,0 +1,32 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Python caches & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+
+# Temporary uploaded recordings, extracted audio, and frames (CONFIDENTIALITY)
+.tmp_processing/
+tmp/
+uploads/
+recordings/
+*.mp4
+*.mov
+*.avi
+*.mkv
+*.wav
+*.mp3
+*.m4a
+
+# IDE & OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
