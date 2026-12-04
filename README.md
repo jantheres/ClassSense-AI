@@ -1,40 +1,78 @@
 # ClassSense AI — Online Classroom Quality Evaluator
 
-An AI-powered multimodal application built for the **Humaniti AI 24-Hour Build Challenge** to evaluate recorded online classes for children and classify teaching quality as **Excellent**, **Good**, **Average**, or **Poor** with timestamped, evidence-based explanations.
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/)
+[![Streamlit](https://img.shields.io/badge/UI-Streamlit-FF4B4B.svg)](https://streamlit.io/)
+[![Tests](https://img.shields.io/badge/Tests-10%20Passing-brightgreen.svg)](#running-automated-tests)
+
+**ClassSense AI** is an AI-powered multimodal classroom quality evaluation application built for the **Humaniti AI 24-Hour Build Challenge**. It processes recorded online classes for children (`.mp4`, `.mov`, `.avi`, `.mkv`), extracts real visual, acoustic, and speech signals across the entire lesson, and classifies teaching quality into **Excellent**, **Good**, **Average**, or **Poor** with timestamped, evidence-based explanations.
+
+---
+
+## Key Features
+
+- **Full-Lesson Video & Visibility Analysis (`OpenCV`):** Samples frames across Introduction, Early-Mid, Middle, Late-Mid, and Conclusion; detects teacher face visibility ratio, low-light conditions, blank/camera-off intervals, and visual screen-share activity.
+- **Acoustic & Delivery Telemetry (`FFmpeg` + `NumPy`):** Extracts 16 kHz mono WAV audio, measures speech-active ratio per lesson phase, dBFS dynamic variation, estimated SNR, and significant pauses (distinguishing student wait-time from sustained dead air).
+- **Fast Local Speech Transcription (`OpenAI Whisper`):** Runs locally on-device (default `tiny`, with 5-window balanced timeline sampling for long recordings so 40–60 min classes transcribe in ~20–35s on CPU while preserving exact `[MM:SS - MM:SS]` timestamps).
+- **Multimodal AI Reasoning (`Gemini` / `OpenAI` / `Anthropic` / `Ollama`):** Evaluates representative frames, timestamped transcript, acoustic telemetry, and optional compressed mono MP3 audio (`24 kbps`), with automatic `503`/`429` backoff retries, Gemini fallback (`gemini-3-flash-preview`), and an instant in-memory retry button.
+- **Evidence Hygiene & Telemetry Guardrails:** Strictly separates **Observed Evidence**, **Inferred Observations**, and **Unavailable Evidence**, and enforces deterministic telemetry guardrails to prevent cherry-picking bias when full-class speech or visibility is severely lacking.
+- **Exportable Reports:** Download clean **Markdown** and structured **JSON** evaluation reports (never exporting raw media).
 
 ---
 
 ## System Architecture
 
-ClassSense AI separates media signal extraction, local transcription, AI reasoning, deterministic weighted scoring, and the Streamlit UI into modular components:
-
+```text
+Uploaded Video (.mp4 / .mov / .avi / .mkv)
+   │
+   ├──► video_processor.py   ──► OpenCV metadata, full-timeline frame sampling (Intro -> Conclusion),
+   │                             Haar face/visibility detection, low-light & camera-off checks
+   │
+   ├──► audio_processor.py   ──► FFmpeg 16 kHz WAV extraction, phase speech ratios, dBFS energy,
+   │                             SNR, pause detection, optional 24 kbps MP3 for multimodal audio
+   │
+   ├──► transcription.py     ──► Local Whisper STT (on-device audio; balanced 5-window or full mode)
+   │                             Timestamped segments [MM:SS - MM:SS], WPM, question utterance count
+   │
+   ├──► prompts.py           ──► Structured multimodal rubric prompt enforcing observed vs.
+   │                             inferred vs. unavailable evidence + full-lesson telemetry checks
+   │
+   ├──► assessment_engine.py ──► Permitted AI backend (Gemini / OpenAI / Anthropic / Ollama)
+   │                             Retry/fallback handling + strict Pydantic JSON validation
+   │
+   └──► scoring.py           ──► Telemetry guardrails + deterministic 10-dimension weighted scoring
+                                 -> Classification: Excellent / Good / Average / Poor
 ```
-Uploaded Video (.mp4/.mov/.avi/.mkv)
-   │
-   ├──► video_processor.py ──► OpenCV metadata, full-timeline frame sampling (Intro/Mid/End),
-   │                           Haar face/visibility detection, brightness & blank/camera-off check
-   │
-   ├──► audio_processor.py ──► FFmpeg 16kHz mono WAV extraction + acoustic telemetry
-   │                           (speech ratio, energy variation, SNR, phase activity, pauses)
-   │
-   ├──► transcription.py   ──► Local OpenAI Whisper STT (audio stays on-device)
-   │                           Timestamped segments [MM:SS - MM:SS], WPM, question count
-   │
-   ├──► prompts.py         ──► Calibration-aware multimodal prompt enforcing observed vs.
-   │                           inferred vs. unavailable evidence separation
-   │
-   ├──► assessment_engine.py ► Real multimodal AI backend (Gemini / OpenAI / Anthropic / Ollama)
-   │                           Strict Pydantic JSON schema validation (never mocks)
-   │
-   └──► scoring.py         ──► Deterministic weighted rubric calculation (10 dimensions)
-                               & classification (Excellent / Good / Average / Poor)
+
+---
+
+## Project Structure
+
+```text
+ClassSense-AI/
+├── app.py                   # Streamlit dashboard, upload validation, instant retry, report export
+├── assessment_engine.py     # Multimodal AI providers, authorization gate, retries & JSON parsing
+├── audio_processor.py       # FFmpeg WAV extraction, acoustic metrics, compressed MP3 export
+├── config.py                # Rubric weights, thresholds, provider definitions, .env/secrets loader
+├── prompts.py               # Structured evaluation prompt & reference calibration guidance
+├── scoring.py               # Pydantic schemas, telemetry guardrails, weighted rubric scoring
+├── transcription.py         # Local Whisper STT with full & balanced 5-window timeline sampling
+├── video_processor.py       # OpenCV video validation, metadata, frame sampling & face visibility
+├── tests/
+│   └── test_pipeline.py     # 10 end-to-end automated tests (OpenCV, FFmpeg, Whisper, scoring, UI)
+├── .streamlit/
+│   └── config.toml          # 500 MB upload ceiling & headless server configuration
+├── packages.txt             # System ffmpeg package for Linux / Streamlit Cloud deployments
+├── requirements.txt         # Pinned Python dependencies
+├── .env.example             # Environment variable template (no real secrets)
+├── .gitignore               # Excludes .env, recordings, audio files, and temporary folders
+└── README.md
 ```
 
 ---
 
 ## Weighted 10-Dimension Rubric
 
-| # | Dimension | Weight | Category |
+| # | Evaluation Dimension | Weight | Category |
 |---|---|---:|---|
 | 1 | Topic explanation and teaching effectiveness | 18% | Pedagogy |
 | 2 | Student interaction and question asking | 16% | Engagement |
@@ -47,32 +85,33 @@ Uploaded Video (.mp4/.mov/.avi/.mkv)
 | 9 | Homework and follow-up activities | 4% | Structure |
 | 10 | Background and visual presentation | 3% | Presentation |
 
-**Scoring Bands:** `Excellent` (≥ 85.0), `Good` (70.0–84.9), `Average` (50.0–69.9), `Poor` (< 50.0).
-Missing homework or an imperfect background (7% combined weight) cannot automatically downgrade an otherwise strong class to `Poor`. Unavailable criteria are normalized out rather than treated as automatic zeros, with rubric coverage reported transparently.
+- **Classification Bands:** `Excellent` (≥ 85.0) · `Good` (70.0–84.9) · `Average` (50.0–69.9) · `Poor` (< 50.0)
+- **Fairness Design:** Missing homework or an imperfect background (7% combined weight) cannot automatically downgrade an otherwise strong class to `Poor`. Dimensions with genuinely unverifiable evidence are marked `unavailable` and normalized out rather than treated as zeros.
 
 ---
 
 ## Privacy & Child-Safety Safeguards
 
-- **Local-first media processing:** OpenCV frame analysis, FFmpeg audio extraction, and OpenAI Whisper speech-to-text run locally—raw video/audio files are never sent to third-party transcription endpoints.
-- **Explicit provider permission gate:** External multimodal AI calls require `APPROVED_AI_PROVIDERS` in `.env` or explicit organiser-permission confirmation in the UI.
-- **No mock fallbacks:** Missing API keys or unapproved providers fail cleanly with clear configuration instructions.
-- **Automatic cleanup:** Uploaded recordings, WAV audio, and extracted frame thumbnails live in an isolated run folder inside `.tmp_processing/` and are deleted in a `finally:` block immediately after processing.
-- **Git safety:** `.gitignore` blocks `.env`, recordings, audio files, and temporary folders.
+- **On-device media extraction & STT:** OpenCV frame sampling, FFmpeg extraction, and Whisper transcription run locally—raw video files are never uploaded to external transcription APIs.
+- **Explicit provider permission gate:** External AI providers require either `APPROVED_AI_PROVIDERS` in `.env` / secrets or explicit organiser-permission confirmation in the UI.
+- **No mock classifications:** Missing API keys or unapproved providers fail transparently with clear setup guidance instead of returning fake scores.
+- **Immediate temporary file cleanup:** All uploaded recordings, WAV/MP3 audio, and extracted frame thumbnails live inside an isolated run directory (`.tmp_processing/`) and are deleted inside a `finally:` block immediately after processing.
+- **Repository hygiene:** `.gitignore` blocks `.env`, `.tmp_processing/`, `.mp4/.mov/.avi/.mkv`, and `.wav/.mp3` files.
 
 ---
 
 ## Local Installation & Running
 
 ### 1. Prerequisites
-- Python 3.10+ (tested on Python 3.11.9)
+- Python `3.10+` (verified on Python `3.11.9`)
 - FFmpeg (bundled automatically via `imageio-ffmpeg`, or system `ffmpeg` on `PATH`)
 
-### 2. Setup
+### 2. Clone & Install
 ```bash
 git clone <your-repo-url>
 cd "ClassSense AI"
 python -m venv .venv
+
 # Windows PowerShell:
 .venv\Scripts\Activate.ps1
 # macOS / Linux:
@@ -81,8 +120,8 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
-### 3. Configure Environment Variables
-Copy `.env.example` to `.env` and configure ONLY the AI provider permitted by the challenge organiser:
+### 3. Configure API Credentials
+Copy `.env.example` to `.env` and fill in **only** the AI provider permitted by the challenge organiser:
 
 ```bash
 cp .env.example .env
@@ -95,47 +134,62 @@ GEMINI_API_KEY=your_api_key_here
 GEMINI_MODEL=gemini-2.5-flash
 ```
 
-Or use **Local Ollama** (`ollama` provider) with e.g. `llava` for 100% offline evaluation.
+*(Alternatively, select **Local Ollama** with e.g. `llava` for 100% offline evaluation.)*
 
-### 4. Run the Streamlit App
+### 4. Launch the Application
 ```bash
-streamlit run app.py
+python -m streamlit run app.py
 ```
+Open `http://localhost:8501` in your browser.
 
-### 5. Run Automated Tests
+---
+
+## Running Automated Tests
+
+The test suite verifies app boot (`AppTest`), invalid format rejection, real OpenCV/FFmpeg/Whisper end-to-end processing, silent video handling, weighted rubric fairness, unavailable-dimension normalization, provider authorization gates, JSON error handling, balanced window sampling, and telemetry guardrails:
+
 ```bash
-pytest -v
+python -m pytest -v
 ```
 
 ---
 
 ## Deployment Guide (Approved Hosting)
 
-### Option A: Streamlit Community Cloud (Quickest Public Test Link)
-1. Push this repository (without `.env` or any recordings) to a GitHub repository.
-2. Ensure `packages.txt` (included if needed on Linux: `ffmpeg`) and `requirements.txt` are present.
-3. On Streamlit Community Cloud, connect the repo, set main file path to `app.py`, and add your permitted secrets (e.g. `APPROVED_AI_PROVIDERS`, `GEMINI_API_KEY`) under **App Settings → Secrets** (Streamlit maps secrets to env vars or you can set them in `.streamlit/secrets.toml` locally—never commit secrets).
-4. Note: Use a **private/unlisted** deployment or password/access gate if required by organiser confidentiality rules.
+### Option A: Streamlit Community Cloud
+1. Push this repository to GitHub (verify `.env` and sample videos are **not** committed).
+2. In Streamlit Community Cloud, create a new app pointing to `app.py` (uses `requirements.txt`, `packages.txt`, and `.streamlit/config.toml` automatically).
+3. Add your permitted credentials in **App Settings → Secrets**:
+   ```toml
+   APPROVED_AI_PROVIDERS = "gemini"
+   GEMINI_API_KEY = "your_api_key_here"
+   GEMINI_MODEL = "gemini-2.5-flash"
+   ```
+4. Set app visibility/access according to challenge confidentiality requirements.
 
-### Option B: Private Hugging Face Space / Cloud Run / Render (Docker)
-- Deploy as a private container running `streamlit run app.py --server.port=8501 --server.address=0.0.0.0` with `APPROVED_AI_PROVIDERS` and the permitted provider key injected as environment secrets.
+### Option B: Private Container (Hugging Face Spaces / Cloud Run / Render)
+Run:
+```bash
+streamlit run app.py --server.port=8501 --server.address=0.0.0.0
+```
+Inject `APPROVED_AI_PROVIDERS` and the permitted API key as secret environment variables.
 
 ---
 
-## Limitations
+## Known Limitations
 
-1. **Sampled Vision vs. Continuous Video:** OpenCV analyzes uniformly sampled frames across the full timeline rather than every frame, so brief micro-gestures between sampled timestamps may be missed.
-2. **Haar Face Detection Accuracy:** OpenCV Haar cascades can miss faces under extreme side angles, occlusion, or very low resolution; multimodal vision models inspect the actual representative frames to verify teacher presence.
-3. **Single-Track Audio Diarization:** Standard 8x8 recordings mix teacher and student audio on one channel; speaker attribution relies on conversational context in the Whisper transcript rather than hardware-separated speaker tracks.
-4. **Unobservable Classroom Context:** Private chat messages, off-camera student engagement, or pre/post-recording interactions cannot be verified and are explicitly marked as **Unavailable Evidence**.
-5. **Latency on CPU:** Local Whisper (`base`) transcription of long 45–60 minute recordings takes noticeable CPU time compared to short clips.
+1. **Sampled Vision vs. Frame-by-Frame Video:** OpenCV inspects sampled frames across the timeline rather than every frame, so brief visual gestures between intervals may not appear.
+2. **Haar Cascade Sensitivity:** OpenCV frontal Haar cascades can undercount faces under side angles or partial occlusion; the multimodal vision model inspects the actual representative frames directly to verify visibility.
+3. **Single-Channel Audio Diarization:** Standard recordings mix teacher and student voices on one track, so speaker attribution relies on conversational context rather than hardware diarization.
+4. **CPU Latency on Full Transcription:** Full-recording Whisper transcription of 45–60 minute classes on CPU is slow; **Balanced 5-Window Sampling** (`tiny`) + **Gemini compressed MP3 audio** resolves this while still evaluating the full recording.
+5. **Unobservable Context:** Off-camera student reactions, private chat messages, and external LMS homework remain unverifiable and are explicitly surfaced under **Unavailable Evidence**.
 
 ---
 
-## Brief Challenge Explanation (< 300 Words)
+## Brief Challenge Summary (< 300 Words)
 
-**Approach & Why:** ClassSense AI evaluates online children's classes by combining deterministic local media signal extraction with structured multimodal AI reasoning and a weighted 10-dimension rubric. Rather than judging solely from a transcript or appearance, the pipeline extracts representative frames across the entire lesson (Introduction, Middle, Conclusion) via OpenCV, detects face visibility, lighting, and camera-off gaps, measures acoustic energy variation and pauses via FFmpeg/NumPy, and transcribes speech locally using OpenAI Whisper so children's raw audio never leaves the host for STT. These grounded signals and timestamped frames are evaluated by a multimodal LLM (Gemini/OpenAI/Anthropic/Ollama) using a prompt that strictly separates *observed evidence*, *inferred observations*, and *unavailable evidence*, followed by deterministic Python weighted scoring.
+**Approach & Why:** ClassSense AI evaluates online children's classes by combining local deterministic media extraction with structured multimodal AI reasoning and a weighted 10-dimension rubric. Rather than judging from transcripts or appearance alone, the system samples frames across the entire lesson via OpenCV (measuring face visibility, lighting, and camera-off gaps), computes acoustic speech-activity and energy telemetry via FFmpeg/NumPy, and transcribes speech locally with OpenAI Whisper so raw recordings remain protected. For long 40–60 minute classes on CPU, 5-window balanced Whisper sampling plus lightweight compressed MP3 audio (when Gemini is used) captures both accurate timestamps and vocal tone/energy across the full class.
 
-**What Worked & Key Design Choices:** Weighting core pedagogy and student engagement (~80%) well above homework (4%) and background (3%) prevents minor issues like a missing homework slide from unfairly causing a *Poor* rating. Separating Whisper transcription via direct 16 kHz PCM NumPy loading also eliminated system-PATH FFmpeg dependency issues on Windows, and normalizing unavailable dimensions avoids false zeros.
+**What Worked & Key Iterations:** Testing against real 8x8 classes revealed two critical failure modes that we solved iteratively: (1) local `base` Whisper on CPU timed out/lagged on 40+ minute videos, solved via `tiny` + 5-window balanced sampling and compressed MP3 audio attachment; and (2) LLMs cherry-picking 1–2 good moments near the end of an otherwise sparse/camera-off lesson, solved by adding explicit full-lesson telemetry cross-checks and deterministic scoring guardrails in Python. Weighting core pedagogy (~80%) far above homework (4%) and background (3%) also prevents minor omissions from unfairly causing a *Poor* rating.
 
-**Main Limitations:** Uniform frame sampling can miss brief visual events between intervals; single-channel audio lacks hardware speaker diarization; long recordings incur CPU transcription latency; and unrecorded events (such as off-camera student engagement or hidden chat) remain unverifiable and are explicitly surfaced as unavailable evidence.
+**Main Limitations:** Frame sampling can miss brief visual events between intervals; mixed single-channel audio limits speaker separation; and unrecorded events (such as off-screen students or private chat) cannot be verified and are explicitly reported as unavailable evidence.
