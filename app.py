@@ -196,9 +196,9 @@ def _render_sidebar() -> Dict[str, Any]:
         user_confirmed = False
         if spec.is_external:
             if env_key_present:
-                st.success(f"`{spec.env_var}` loaded from environment.")
+                st.success(f"`{spec.env_var}` loaded from environment / Secrets.")
             else:
-                st.warning(f"`{spec.env_var}` is not set in `.env`.")
+                st.warning(f"`{spec.env_var}` is not set in `.env` or Streamlit Secrets.")
                 api_key_override = st.text_input(
                     f"Session {spec.env_var} (in-memory only)",
                     type="password",
